@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101810">
+<title>Steal the Wad</title>
+<style>
+:root{color-scheme:dark;--ink:#101810;--lime:#d6ff63;--paper:#f3f1df;--muted:#a5b69d;--line:#3b4c35}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at top,#273521,var(--ink) 65%);color:var(--paper);font:16px system-ui,sans-serif;min-height:100vh}
+main{max-width:660px;margin:auto;padding:26px 22px 48px}
+header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:17px;margin-bottom:28px}
+.brand{font-weight:950;font-style:italic;letter-spacing:-.06em;color:var(--lime);font-size:22px}
+h1{font-family:Impact,'Arial Black',sans-serif;font-size:clamp(62px,15vw,118px);line-height:.86;letter-spacing:-.055em;margin:12px 0;text-transform:uppercase}
+h1 span{color:var(--lime)}
+h2{margin:0 0 8px;font-size:31px;letter-spacing:-.04em}
+p{line-height:1.5;color:var(--muted)}
+button,input,select{font:inherit}
+button,input,select{border-radius:8px;padding:13px 15px;min-height:48px}
+button{cursor:pointer;font-weight:800;border:1px solid var(--line);background:#202d1e;color:var(--paper)}
+button.primary{background:var(--lime);border-color:var(--lime);color:var(--ink)}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--paper);outline-offset:3px}
+input,select{width:100%;border:1px solid var(--line);background:#141e13;color:var(--paper)}
+label{display:grid;gap:6px;font-weight:650}
+.panel{border:1px solid var(--line);background:#1a2519;border-radius:15px;padding:20px;margin-top:18px}
+.grid{display:grid;gap:12px}
+.split{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.small{color:var(--muted);font-size:14px}
+.mono{font-family:ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.bills{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:21px 0}
+.bill{display:grid;gap:8px;padding:14px 10px;text-align:center;border-radius:9px;background:#b4ce87;color:#152411;outline:1px dashed currentColor;outline-offset:-7px}
+.bill.target{background:#e7e0b5;color:#352c12}
+.bill strong{font-weight:950;font-size:clamp(32px,10vw,57px);letter-spacing:-.08em;line-height:1.05}
+.bill span{font-size:12px;font-weight:900;text-transform:uppercase;letter-spacing:.08em}
+ul{padding:0;list-style:none;margin:10px 0}
+li{padding:11px 0;border-bottom:1px solid var(--line)}
+li:last-child{border:0}
+#notice{color:#ffcd9d;margin:12px 0}
+#notice:empty{display:none}
+details{margin-top:24px;color:var(--muted)}
+summary{cursor:pointer;width:fit-content}
+</style>
+</head>
+<body>
+<main>
+<header><span class="brand">STEAL THE WAD</span><span id="room-label" class="small mono"></span></header>
+<div id="screen"></div>
+<p id="notice" role="status"></p>
+<details><summary>How to play</summary><p>Find the person holding your target amount. Ask questions and bluff out loud. Lock one guess or pass. A correct guess steals the target’s original wad, and a wrong guess costs the stake. You keep your own wad unless someone correctly identifies you. The highest total after three rounds wins.</p></details>
+</main>
+<script type="module">
+const screen = document.querySelector('#screen')
+const notice = document.querySelector('#notice')
+const label = document.querySelector('#room-label')
+const invite = new URL(location.href).searchParams.get('room') || ''
+let session
+try { session = JSON.parse(sessionStorage.getItem('wad-session')) } catch {}
+if (invite && session?.code !== invite) session = null
+let state, signature, busy = false, polling = false, expires = 0, actionVersion = 0
+
+const money = amount => amount < 0 ? '−$' + Math.abs(amount) : '$' + amount
+const escape = text => String(text).replace(/[&<>"']/g, char => ({
+  '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+}[char]))
+
+async function api(action, payload = {}) {
+  const version = actionVersion
+  const response = await fetch('/api/' + action, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(session && { Authorization: 'Bearer ' + session.token }) },
+    body: JSON.stringify({ code: session?.code, ...payload }),
+    signal: AbortSignal.timeout(8000)
+  })
+  const data = await response.json()
+  if (action === 'state' && version !== actionVersion) return
+  if (!response.ok) throw Object.assign(new Error(data.error), { status: response.status })
+  if (data.token) {
+    session = { token: data.token, code: data.state.code }
+    sessionStorage.setItem('wad-session', JSON.stringify(session))
+  }
+  update(data.state)
+}
+
+function update(next) {
+  if (next.remaining !== undefined) expires = Date.now() + next.remaining
+  const { remaining, ...stable } = next
+  const key = JSON.stringify(stable)
+  const preserve = state?.phase === 'play' && next.phase === 'play' && state.round === next.round
+  const selected = preserve ? document.querySelector('#suspect')?.value : ''
+  const lockCount = next.players.filter(p => p.locked).length
+  const samePlay = preserve && state.guess === next.guess
+  state = next
+  if (signature !== key) {
+    signature = key
+    if (samePlay) {
+      document.querySelector('#locked-count').textContent = lockCount + '/' + next.players.length + ' locked'
+    } else {
+      render(selected)
+    }
+  }
+  tick()
+}
+
+function tick() {
+  const timer = document.querySelector('#timer')
+  if (!timer) return
+  const seconds = Math.max(0, Math.ceil((expires - Date.now()) / 1000))
+  timer.textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
+}
+
+function render(selected = '') {
+  label.textContent = state ? (state.practice ? 'SOLO TEST' : 'ROOM ' + state.code) : ''
+  if (!state) {
+    screen.innerHTML = `
+      <h1>Steal<br><span>the wad.</span></h1>
+      <p>Find who’s holding your target cash before someone finds yours.</p>
+      <form id="entry" class="panel grid">
+        <label>Your name<input name="name" maxlength="20" required autocomplete="nickname" placeholder="Enter your name"></label>
+        <label>Room code<input name="code" inputmode="numeric" maxlength="6" placeholder="Enter a friend’s code" value="${escape(invite)}"></label>
+        <button class="primary" type="submit" value="join">Join room</button>
+        <button type="submit" value="create">Create room</button>
+        <button type="submit" value="practice">Play with 5 bots</button>
+      </form>`
+    return
+  }
+  const { players, phase, code, round, rounds, stake, me, host, guess } = state
+  if (phase === 'lobby') {
+    screen.innerHTML = `
+      <h2>Get your crew in</h2>
+      <section class="panel">
+        <div class="split"><strong class="mono" style="font-size:35px">${code}</strong><button data-action="copy">Copy invite</button></div>
+        <p>Open the invite on each phone or enter the room code.</p>
+        <ul>${players.map((p, i) => `<li class="split"><strong>${escape(p.name)}${p.id === me ? ' (you)' : ''}</strong><span class="small">${i === 0 ? 'Host' : ''}</span></li>`).join('')}</ul>
+        <div class="split"><span class="small">${players.length}/6 players</span>${host ? `<button class="primary" data-action="start" ${players.length < 3 ? 'disabled' : ''}>Start game</button>` : '<span class="small">Waiting for host</span>'}</div>
+      </section>${players.length < 3 ? '<p>At least 3 players to start.</p>' : ''}`
+    return
+  }
+  if (phase === 'play') {
+    const locked = guess !== undefined
+    screen.innerHTML = `
+      <div class="split"><h2>Round ${round} of ${rounds}</h2><strong id="timer" class="mono" style="font-size:27px"></strong></div>
+      <div class="bills">
+        <div class="bill"><span>Your wad</span><strong>${money(state.wad)}</strong></div>
+        <div class="bill target"><span>Find this wad</span><strong>${money(state.target)}</strong></div>
+      </div>
+      ${state.practice && !locked ? `<section class="panel"><strong>What the bots say</strong><ul>
+        ${state.clues.map(c => `<li><strong>${escape(c.name)}</strong> <span class="small">${escape(c.line)}</span></li>`).join('')}
+      </ul></section>` : ''}
+      <div class="panel grid">
+        <div class="split"><strong>${locked ? (guess === null ? 'You passed' : 'Guess locked') : 'Who’s holding it?'}</strong><span class="small" id="locked-count">${players.filter(p => p.locked).length}/${players.length} locked</span></div>
+        ${locked ? `<span class="small">${guess ? 'You picked ' + escape(players.find(p => p.id === guess).name) + '. ' : ''}Reveal starts when everyone locks in or time runs out.</span>` : `
+          <label>Pick a player<select id="suspect"><option value="">Choose a name</option>${players.filter(p => p.id !== me).map(p => `<option value="${p.id}" ${selected === p.id ? 'selected' : ''}>${escape(p.name)}</option>`).join('')}</select></label>
+          <span class="small">A wrong guess costs ${money(stake)}. Passing keeps your stake.</span>
+          <button class="primary" data-action="guess">Lock guess</button>
+          <button data-action="pass">Pass</button>`}
+      </div>`
+    return
+  }
+  const finished = phase === 'finished'
+  const scores = [...players].sort((a, b) => b.total - a.total)
+  const winners = scores.filter(p => p.total === scores[0].total).map(p => escape(p.name))
+  screen.innerHTML = `
+    <h2>${finished ? (winners.length === 1 ? winners[0] + ' wins!' : 'Tie: ' + winners.join(', ')) : 'Round ' + round + ' reveal'}</h2>
+    <div class="panel">
+      <strong>Who stole what</strong>
+      <ul>${state.results.map(r => `<li><div class="split"><strong>${escape(r.name)}</strong><strong>${money(r.kept + r.stolen - r.penalty)}</strong></div><span class="small">Held ${money(r.wad)} · ${r.correct ? 'stole ' + money(r.stolen) + ' from ' + escape(r.target) : r.guessed ? 'picked ' + escape(r.guessed) + ' and lost ' + money(r.penalty) : 'passed'}${r.kept === 0 ? ' · wad stolen' : ''}</span></li>`).join('')}</ul>
+    </div>
+    <div class="panel"><strong>Standings</strong><ul>${scores.map(p => `<li class="split"><span>${escape(p.name)}</span><strong>${money(p.total)}</strong></li>`).join('')}</ul>
+      ${host ? `<button class="primary" data-action="next">${finished ? 'Play again' : 'Next round'}</button>${finished && state.practice ? '<button data-action="leave">Back to home</button>' : ''}` : '<span class="small">Waiting for host</span>'}
+    </div>`
+}
+
+function leaveRoom() {
+  sessionStorage.removeItem('wad-session')
+  session = state = signature = null
+  actionVersion++
+  render()
+}
+
+async function perform(action, payload) {
+  if (busy) return
+  busy = true
+  actionVersion++
+  notice.textContent = ''
+  try { await api(action, payload) }
+  catch (error) { notice.textContent = error.message }
+  finally { busy = false }
+}
+
+screen.addEventListener('submit', event => {
+  event.preventDefault()
+  const form = new FormData(event.target)
+  const action = event.submitter?.value || 'join'
+  perform(action, { code: form.get('code'), name: form.get('name') })
+})
+
+screen.addEventListener('click', async event => {
+  const action = event.target.closest('[data-action]')?.dataset.action
+  if (action === 'leave') {
+    leaveRoom()
+  } else if (action === 'copy') {
+    const url = new URL('/', location.href)
+    url.searchParams.set('room', state.code)
+    try {
+      await navigator.clipboard.writeText(url.href)
+      notice.textContent = 'Invite copied.'
+    } catch {
+      notice.textContent = 'Invite link: ' + url.href
+    }
+  } else if (action === 'guess' || action === 'pass') {
+    const guess = action === 'pass' ? null : document.querySelector('#suspect').value
+    if (guess === '') { notice.textContent = 'Choose a player first.'; return }
+    perform('lock', { guess, round: state.round })
+  } else if (action) {
+    perform(action)
+  }
+})
+
+async function poll() {
+  if (!session || busy || polling) return
+  polling = true
+  try { await api('state') }
+  catch (error) {
+    if (error.status === 404) {
+      sessionStorage.removeItem('wad-session')
+      session = state = signature = null
+      render()
+    }
+    notice.textContent = error.status ? error.message : 'Connection interrupted. Reconnecting…'
+  } finally { polling = false }
+}
+
+render()
+poll()
+setInterval(poll, 850)
+setInterval(tick, 200)
+</script>
+</body>
+</html>
