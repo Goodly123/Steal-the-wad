@@ -1,6 +1,6 @@
 # Steal the Wad
 
-A browser party game for 3–6 players on separate phones. Requires Node.js 22 or later. There are no dependencies to install.
+A browser party game for 3–6 players on separate phones. [Play online](https://steal-the-wad-party.goodlyj.chatgpt.site/). Local hosting requires Node.js 22 or later and has no dependencies.
 
 ## Play on the same Wi-Fi
 
@@ -11,7 +11,7 @@ A browser party game for 3–6 players on separate phones. Requires Node.js 22 o
 
 ## Rules
 
-Players receive unique cash amounts and one other player's amount as their target. The room has three minutes to question and bluff before the reveal. A player can lock a guess, pass, or let the timer expire as a pass.
+Players receive unique cash amounts and one other player's amount as their target. The room has one to three minutes to question and bluff before the reveal. A player can lock a guess, pass, or let the timer expire as a pass.
 
 Each round adds the value of any wads the player keeps or steals to their score. A wrong guess deducts $20. An original wad can only be stolen once, and all steals resolve simultaneously. The highest total after three rounds wins, with ties shared.
 

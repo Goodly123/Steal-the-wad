@@ -41,6 +41,40 @@ li:last-child{border:0}
 #notice:empty{display:none}
 details{margin-top:24px;color:var(--muted)}
 summary{cursor:pointer;width:fit-content}
+
+:root{--ink:#171331;--lime:#d9ff5c;--paper:#fff7e8;--muted:#ded3fa;--line:#15102e}
+body{background-color:#2b2057;background-image:radial-gradient(#8664be66 1px,transparent 1px),radial-gradient(ellipse at top,#6444a4,transparent 78%);background-size:16px 16px,100% 100%}
+main{max-width:720px;padding-bottom:60px}
+header{border-color:#ad90dc55}
+.brand{letter-spacing:-.03em}
+h1{font-family:Impact,'Arial Black',system-ui,sans-serif;font-weight:1000;letter-spacing:-.07em;transform:rotate(-4deg);text-shadow:4px 6px #171331,7px 9px #fb76ab;position:relative;z-index:1}
+.hero{position:relative;padding:18px 0 25px;isolation:isolate}
+.hero p{margin:30px 0 0;font-weight:700;position:relative;z-index:1}
+h2{font-weight:950}
+.hero-art{position:absolute;right:3%;top:22%;width:clamp(90px,25vw,185px);height:clamp(70px,15vw,130px);transform:rotate(17deg);background:#72dfbc;color:#171331;border:3px solid #171331;border-radius:14px;box-shadow:7px 7px #171331,14px 14px #fb76ab;display:grid;place-items:center;outline:2px dashed #171331;outline-offset:-12px;font-size:clamp(29px,7vw,64px);font-weight:1000;animation:float 3s ease-in-out infinite alternate}
+.panel{background:#35265f;border:2px solid #171331;box-shadow:5px 6px #171331;padding:18px}
+button{background:#614a95;border:2px solid #171331;box-shadow:2px 3px #171331;transition:transform .15s,box-shadow .15s}
+button:hover:enabled{transform:translateY(-2px)}
+button:active:enabled{transform:translateY(2px);box-shadow:none}
+button.primary{border-color:#171331}
+input,select{background:#20183d;border:2px solid #171331}
+li{border-color:#a48bc447}
+.bill{background:#75ebbb;border:2px solid #171331;box-shadow:3px 4px #171331;animation:pop .38s both}
+.bill.target{background:#ffc674;color:#352012;animation-delay:.09s}
+#timer{border:2px solid #171331;background:#d9ff5c;color:#171331;border-radius:10px;padding:5px 10px;box-shadow:3px 4px #171331}
+#timer.urgent{background:#ff8ab6}
+.room-code{letter-spacing:.12em;color:var(--lime)}
+.result{border-radius:10px;padding:10px;background:#20183d;margin:8px 0;border:0;animation:pop .4s both;animation-delay:calc(var(--i) * 95ms)}
+.result.win{border-left:5px solid #7debc0}
+.result.miss{border-left:5px solid #fe8fb5}
+.reveal-title{display:inline-block;color:#171331;background:#ffc674;padding:7px 15px;border:2px solid #171331;border-radius:10px;box-shadow:4px 5px #171331;animation:slam .48s both}
+.burst{pointer-events:none;position:fixed;z-index:3;inset:0;overflow:hidden}
+.burst i{position:absolute;top:-22px;left:var(--x);height:14px;width:8px;background:var(--c);animation:fall 1.7s var(--d) ease-in both}
+@keyframes float{to{transform:translateY(-8px) rotate(12deg)}}
+@keyframes fall{to{transform:translate(var(--dx),100vh) rotate(560deg);opacity:0}}
+@keyframes pop{from{opacity:0;transform:translateY(14px) scale(.95)}to{opacity:1;transform:none}}
+@keyframes slam{from{opacity:0;transform:scale(1.35) rotate(-8deg)}to{opacity:1;transform:rotate(-2deg)}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.burst{display:none}}
 </style>
 </head>
 <body>
@@ -54,7 +88,7 @@ summary{cursor:pointer;width:fit-content}
 const screen = document.querySelector('#screen')
 const notice = document.querySelector('#notice')
 const label = document.querySelector('#room-label')
-const invite = new URL(location.href).searchParams.get('room') || ''
+let invite = new URL(location.href).searchParams.get('room') || ''
 let session
 try { session = JSON.parse(sessionStorage.getItem('wad-session')) } catch {}
 if (invite && session?.code !== invite) session = null
@@ -107,6 +141,7 @@ function tick() {
   const timer = document.querySelector('#timer')
   if (!timer) return
   const seconds = Math.max(0, Math.ceil((expires - Date.now()) / 1000))
+  timer.classList.toggle('urgent', seconds <= 15)
   timer.textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
 }
 
@@ -114,12 +149,12 @@ function render(selected = '') {
   label.textContent = state ? (state.practice ? 'SOLO TEST' : 'ROOM ' + state.code) : ''
   if (!state) {
     screen.innerHTML = `
-      <h1>Steal<br><span>the wad.</span></h1>
-      <p>Find who’s holding your target cash before someone finds yours.</p>
+      <div class="hero"><div class="hero-art" aria-hidden="true">$</div><h1>Steal<br><span>the wad.</span></h1><p>Find who’s holding your target cash before someone finds yours.</p></div>
       <form id="entry" class="panel grid">
         <label>Your name<input name="name" maxlength="20" required autocomplete="nickname" placeholder="Enter your name"></label>
         <label>Room code<input name="code" inputmode="numeric" maxlength="6" placeholder="Enter a friend’s code" value="${escape(invite)}"></label>
         <button class="primary" type="submit" value="join">Join room</button>
+        <label>Round length when hosting<select name="seconds"><option value="60">1 minute</option><option value="120" selected>2 minutes</option><option value="180">3 minutes</option></select></label>
         <button type="submit" value="create">Create room</button>
         <button type="submit" value="practice">Play with 5 bots</button>
       </form>`
@@ -130,7 +165,7 @@ function render(selected = '') {
     screen.innerHTML = `
       <h2>Get your crew in</h2>
       <section class="panel">
-        <div class="split"><strong class="mono" style="font-size:35px">${code}</strong><button data-action="copy">Copy invite</button></div>
+        <div class="split"><strong class="mono room-code" style="font-size:35px">${code}</strong><button data-action="copy">Copy invite</button></div>
         <p>Open the invite on each phone or enter the room code.</p>
         <ul>${players.map((p, i) => `<li class="split"><strong>${escape(p.name)}${p.id === me ? ' (you)' : ''}</strong><span class="small">${i === 0 ? 'Host' : ''}</span></li>`).join('')}</ul>
         <div class="split"><span class="small">${players.length}/6 players</span>${host ? `<button class="primary" data-action="start" ${players.length < 3 ? 'disabled' : ''}>Start game</button>` : '<span class="small">Waiting for host</span>'}</div>
@@ -162,20 +197,38 @@ function render(selected = '') {
   const scores = [...players].sort((a, b) => b.total - a.total)
   const winners = scores.filter(p => p.total === scores[0].total).map(p => escape(p.name))
   screen.innerHTML = `
-    <h2>${finished ? (winners.length === 1 ? winners[0] + ' wins!' : 'Tie: ' + winners.join(', ')) : 'Round ' + round + ' reveal'}</h2>
+    <h2 class="reveal-title">${finished ? (winners.length === 1 ? winners[0] + ' wins!' : 'Tie: ' + winners.join(', ')) : 'Round ' + round + ' reveal'}</h2>
     <div class="panel">
       <strong>Who stole what</strong>
-      <ul>${state.results.map(r => `<li><div class="split"><strong>${escape(r.name)}</strong><strong>${money(r.kept + r.stolen - r.penalty)}</strong></div><span class="small">Held ${money(r.wad)} · ${r.correct ? 'stole ' + money(r.stolen) + ' from ' + escape(r.target) : r.guessed ? 'picked ' + escape(r.guessed) + ' and lost ' + money(r.penalty) : 'passed'}${r.kept === 0 ? ' · wad stolen' : ''}</span></li>`).join('')}</ul>
+      <ul>${state.results.map((r, i) => `<li class="result ${r.correct ? 'win' : r.guessed ? 'miss' : ''}" style="--i:${i}"><div class="split"><strong>${escape(r.name)}</strong><strong>${money(r.kept + r.stolen - r.penalty)}</strong></div><span class="small">Held ${money(r.wad)} · ${r.correct ? 'stole ' + money(r.stolen) + ' from ' + escape(r.target) : r.guessed ? 'picked ' + escape(r.guessed) + ' and lost ' + money(r.penalty) : 'passed'}${r.kept === 0 ? ' · wad stolen' : ''}</span></li>`).join('')}</ul>
     </div>
     <div class="panel"><strong>Standings</strong><ul>${scores.map(p => `<li class="split"><span>${escape(p.name)}</span><strong>${money(p.total)}</strong></li>`).join('')}</ul>
-      ${host ? `<button class="primary" data-action="next">${finished ? 'Play again' : 'Next round'}</button>${finished && state.practice ? '<button data-action="leave">Back to home</button>' : ''}` : '<span class="small">Waiting for host</span>'}
+      ${host ? `<button class="primary" data-action="next">${finished ? 'Play again' : 'Next round'}</button>${finished ? '<button data-action="leave">Back to home</button>' : ''}` : (finished ? '<button data-action="leave">Back to home</button>' : '<span class="small">Waiting for host</span>')}
     </div>`
+  if (finished || state.results.some(r => r.id === me && r.correct)) celebrate()
+}
+
+function celebrate() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const burst = document.createElement('div')
+  burst.className = 'burst'
+  burst.setAttribute('aria-hidden', 'true')
+  const colors = ['#d9ff5c', '#75ebbb', '#ff8ab6', '#ffc674']
+  for (let i = 0; i < 34; i++) {
+    const piece = document.createElement('i')
+    piece.style.cssText = '--x:' + Math.random()*100 + '%;--dx:' + (Math.random()*180-90) + 'px;--c:' + colors[i%colors.length] + ';--d:' + Math.random()*.35 + 's'
+    burst.append(piece)
+  }
+  document.body.append(burst)
+  setTimeout(() => burst.remove(), 2200)
 }
 
 function leaveRoom() {
   sessionStorage.removeItem('wad-session')
   session = state = signature = null
   actionVersion++
+  invite = ''
+  history.replaceState(null, '', '/')
   render()
 }
 
@@ -193,7 +246,7 @@ screen.addEventListener('submit', event => {
   event.preventDefault()
   const form = new FormData(event.target)
   const action = event.submitter?.value || 'join'
-  perform(action, { code: form.get('code'), name: form.get('name') })
+  perform(action, { code: form.get('code'), name: form.get('name'), seconds: Number(form.get('seconds')) })
 })
 
 screen.addEventListener('click', async event => {
@@ -212,7 +265,7 @@ screen.addEventListener('click', async event => {
   } else if (action === 'guess' || action === 'pass') {
     const guess = action === 'pass' ? null : document.querySelector('#suspect').value
     if (guess === '') { notice.textContent = 'Choose a player first.'; return }
-    perform('lock', { guess, round: state.round })
+    perform('lock', { guess, round: state.round, replay: state.replay })
   } else if (action) {
     perform(action)
   }
