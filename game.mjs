@@ -11,6 +11,8 @@ const randomUUID = () => crypto.randomUUID()
 const stake = 20
 const rounds = 3
 const duration = 180_000
+const roundDuration = room => room.duration ?? (room.practice ? 60_000 : duration)
+
 const botNames = ['Maya', 'Jordan', 'Riley', 'Casey', 'Sam', 'Taylor']
 
 function shuffle(list) {
@@ -21,21 +23,35 @@ function shuffle(list) {
   return list
 }
 
+function drawAmounts({ min, max }, count) {
+  const amounts = new Set()
+  while (amounts.size < count) amounts.add(randomInt(min, max + 1))
+  return [...amounts]
+}
+
 function deal(room) {
   room.round++
   room.phase = 'play'
-  room.deadline = Date.now() + (room.practice ? 60_000 : room.duration || duration)
-  const amounts = shuffle(Array.from({ length: 18 }, (_, i) => 25 + i * 5))
+  const millis = roundDuration(room)
+  room.deadline = millis ? Date.now() + millis : null
+  const amounts = room.cash
+    ? drawAmounts(room.cash, room.players.length)
+    : shuffle(Array.from({ length: 18 }, (_, i) => 25 + i * 5))
   const chain = shuffle([...room.players])
   chain.forEach((player, i) => {
     player.wad = amounts[i]
     player.target = chain[(i + 1) % chain.length].id
     player.guess = undefined
+    const witnesses = chain.filter(other => other !== player)
+    player.witness = witnesses[randomInt(witnesses.length)].id
     if (player.bot) {
-      const low = Math.floor(player.wad / 25) * 25
+      const min = room.cash?.min ?? 25
+      const max = room.cash?.max ?? 110
+      const bucket = Math.max(2, Math.ceil((max - min + 1) / 4))
+      const low = min + Math.floor((player.wad - min) / bucket) * bucket
       player.clue = randomInt(4) === 0
         ? 'I’m keeping my number quiet.'
-        : 'My wad is between $' + low + ' and $' + (low + 24) + '.'
+        : 'My wad is between $' + low + ' and $' + Math.min(max, low + bucket - 1) + '.'
     }
   })
 }
@@ -59,7 +75,7 @@ function settle(room) {
 
 function advance(room) {
   if (room.phase !== 'play') return
-  const timedOut = Date.now() >= room.deadline
+  const timedOut = room.deadline != null && Date.now() >= room.deadline
   if (room.practice && (timedOut || room.players[0].guess !== undefined)) {
     for (const bot of room.players.filter(p => p.bot)) {
       const choices = room.players.filter(p => p !== bot && p.id !== bot.target)
@@ -72,14 +88,17 @@ function advance(room) {
 
 function snapshot(room, player) {
   advance(room)
+  const witness = room.phase === 'play' && room.players.find(p => p.id === player.witness)
+  const witnessTarget = witness && room.players.find(p => p.id === witness.target)
   return {
-    code: room.code, practice: room.practice, phase: room.phase, round: room.round, replay: room.replay || 0, duration: room.practice ? 60_000 : room.duration || duration, rounds, stake,
+    code: room.code, practice: room.practice, phase: room.phase, round: room.round, replay: room.replay || 0, duration: roundDuration(room), cash: room.cash ?? { min: 25, max: 110 }, rounds, stake,
     host: room.players[0].id === player.id, me: player.id,
     players: room.players.map(p => ({ id: p.id, name: p.name, bot: !!p.bot, total: p.total, locked: p.guess !== undefined })),
     ...(room.phase === 'play' ? {
       wad: player.wad, target: room.players.find(p => p.id === player.target).wad,
       clues: room.practice ? room.players.filter(p => p.bot).map(p => ({ name: p.name, line: p.clue })) : undefined,
-      guess: player.guess, remaining: Math.max(0, room.deadline - Date.now())
+      hint: witnessTarget ? { name: witness.name, target: witnessTarget.wad } : undefined,
+      guess: player.guess, remaining: room.deadline == null ? undefined : Math.max(0, room.deadline - Date.now())
     } : { results: room.results })
   }
 }
@@ -99,6 +118,17 @@ export function action(rooms, actionName, data, token) {
       let roomCode
       do { roomCode = randomInt(100000, 1000000).toString() } while (rooms.has(roomCode))
       room = { code: roomCode, players: [], phase: 'lobby', round: 0, practice: actionName === 'practice' }
+      if (data.seconds !== undefined) {
+        if (![0, 60, 120, 180].includes(data.seconds)) fail('Choose a valid timer setting.')
+        room.duration = data.seconds * 1000
+      }
+      if (data.minCash !== undefined || data.maxCash !== undefined) {
+        const { minCash: min, maxCash: max } = data
+        if (!Number.isInteger(min) || !Number.isInteger(max) || min < 20 || max > 500000 || max - min < 5) {
+          fail('Use whole-dollar amounts from $20 to $500,000, at least $5 apart.')
+        }
+        room.cash = { min, max }
+      }
       rooms.set(roomCode, room)
     }
     if (!room) fail('Room not found.', 404)
@@ -106,7 +136,6 @@ export function action(rooms, actionName, data, token) {
     if (room.players.some(p => p.name.toLowerCase() === name.toLowerCase())) fail('That name is already taken.')
     const player = { id: randomUUID(), token: randomUUID(), name, total: 0 }
     room.players.push(player)
-    if (actionName === 'create' && [60, 120, 180].includes(data.seconds)) room.duration = data.seconds * 1000
     if (room.practice) {
       const names = botNames.filter(bot => bot.toLowerCase() !== name.toLowerCase()).slice(0, 5)
       room.players.push(...names.map(name => ({ id: randomUUID(), name, bot: true, total: 0 })))

@@ -11,7 +11,7 @@ A browser party game for 3–6 players on separate phones. [Play online](https:/
 
 ## Rules
 
-Players receive unique cash amounts and one other player's amount as their target. The room has one to three minutes to question and bluff before the reveal. A player can lock a guess, pass, or let the timer expire as a pass.
+Players receive unique cash amounts and one other player's amount as their target. Choose a one-, two-, or three-minute timer, or turn it off. With the timer off, the reveal starts when everyone locks a guess or passes. Hosts can set a wad range between $20 and $500,000. Each player gets a private hint showing what amount another player is hunting. A player can lock a guess, pass, or let the timer expire as a pass.
 
 Each round adds the value of any wads the player keeps or steals to their score. A wrong guess deducts $20. An original wad can only be stolen once, and all steals resolve simultaneously. The highest total after three rounds wins, with ties shared.
 
@@ -21,4 +21,4 @@ Run `node server.mjs` on a Node-compatible host with HTTPS at its public entry p
 
 ## Solo test
 
-Enter your name and choose **Play with 5 bots**. Read the bots’ clues, then guess or pass. Solo rounds last up to one minute and reveal as soon as you lock your decision. The bots simulate correct guesses, misses, and passes so you can test the scoring and reveal.
+Enter your name and choose **Play with 5 bots**. Read the bots’ clues, then guess or pass. Solo rounds reveal as soon as you lock your decision. The bots simulate correct guesses, misses, and passes so you can test the scoring and reveal.
