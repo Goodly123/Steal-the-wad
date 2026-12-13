@@ -10,8 +10,6 @@ function randomInt(min, max) {
 const randomUUID = () => crypto.randomUUID()
 const stake = 20
 const rounds = 3
-const duration = 180_000
-const roundDuration = room => room.duration ?? (room.practice ? 60_000 : duration)
 
 const botNames = ['Maya', 'Jordan', 'Riley', 'Casey', 'Sam', 'Taylor']
 
@@ -24,16 +22,21 @@ function shuffle(list) {
 }
 
 function drawAmounts({ min, max }, count) {
-  const amounts = new Set()
-  while (amounts.size < count) amounts.add(randomInt(min, max + 1))
-  return [...amounts]
+  const amounts = []
+  const ratio = (max + 1) / min
+  let lower = min
+  for (let i = 1; i <= count; i++) {
+    const boundary = Math.floor(min * ratio ** (i / count))
+    const upper = i === count ? max + 1 : Math.max(lower + 1, Math.min(boundary, max + 1 - (count - i)))
+    amounts.push(randomInt(lower, upper))
+    lower = upper
+  }
+  return shuffle(amounts)
 }
 
 function deal(room) {
   room.round++
   room.phase = 'play'
-  const millis = roundDuration(room)
-  room.deadline = millis ? Date.now() + millis : null
   const amounts = room.cash
     ? drawAmounts(room.cash, room.players.length)
     : shuffle(Array.from({ length: 18 }, (_, i) => 25 + i * 5))
@@ -42,8 +45,8 @@ function deal(room) {
     player.wad = amounts[i]
     player.target = chain[(i + 1) % chain.length].id
     player.guess = undefined
-    const witnesses = chain.filter(other => other !== player)
-    player.witness = witnesses[randomInt(witnesses.length)].id
+    const innocent = chain.filter(other => other !== player && other.id !== player.target)
+    player.eliminated = innocent[randomInt(innocent.length)].id
     if (player.bot) {
       const min = room.cash?.min ?? 25
       const max = room.cash?.max ?? 110
@@ -75,30 +78,31 @@ function settle(room) {
 
 function advance(room) {
   if (room.phase !== 'play') return
-  const timedOut = room.deadline != null && Date.now() >= room.deadline
-  if (room.practice && (timedOut || room.players[0].guess !== undefined)) {
+  if (room.practice && room.players[0].guess !== undefined) {
     for (const bot of room.players.filter(p => p.bot)) {
       const choices = room.players.filter(p => p !== bot && p.id !== bot.target)
       const roll = randomInt(10)
       bot.guess = roll < 4 ? bot.target : roll < 8 ? choices[randomInt(choices.length)].id : null
     }
   }
-  if (timedOut || room.players.every(p => p.guess !== undefined)) settle(room)
+  if (room.players.every(p => p.guess !== undefined)) settle(room)
 }
 
 function snapshot(room, player) {
   advance(room)
-  const witness = room.phase === 'play' && room.players.find(p => p.id === player.witness)
-  const witnessTarget = witness && room.players.find(p => p.id === witness.target)
+  const excluded = room.phase === 'play' && (
+    room.players.find(p => p.id === player.eliminated) ??
+    room.players.find(p => p !== player && p.id !== player.target)
+  )
   return {
-    code: room.code, practice: room.practice, phase: room.phase, round: room.round, replay: room.replay || 0, duration: roundDuration(room), cash: room.cash ?? { min: 25, max: 110 }, rounds, stake,
+    code: room.code, practice: room.practice, phase: room.phase, round: room.round, replay: room.replay || 0, cash: room.cash ?? { min: 25, max: 110 }, rounds, stake,
     host: room.players[0].id === player.id, me: player.id,
     players: room.players.map(p => ({ id: p.id, name: p.name, bot: !!p.bot, total: p.total, locked: p.guess !== undefined })),
     ...(room.phase === 'play' ? {
       wad: player.wad, target: room.players.find(p => p.id === player.target).wad,
       clues: room.practice ? room.players.filter(p => p.bot).map(p => ({ name: p.name, line: p.clue })) : undefined,
-      hint: witnessTarget ? { name: witness.name, target: witnessTarget.wad } : undefined,
-      guess: player.guess, remaining: room.deadline == null ? undefined : Math.max(0, room.deadline - Date.now())
+      hint: { id: excluded.id, name: excluded.name },
+      guess: player.guess
     } : { results: room.results })
   }
 }
@@ -118,14 +122,10 @@ export function action(rooms, actionName, data, token) {
       let roomCode
       do { roomCode = randomInt(100000, 1000000).toString() } while (rooms.has(roomCode))
       room = { code: roomCode, players: [], phase: 'lobby', round: 0, practice: actionName === 'practice' }
-      if (data.seconds !== undefined) {
-        if (![0, 60, 120, 180].includes(data.seconds)) fail('Choose a valid timer setting.')
-        room.duration = data.seconds * 1000
-      }
       if (data.minCash !== undefined || data.maxCash !== undefined) {
         const { minCash: min, maxCash: max } = data
-        if (!Number.isInteger(min) || !Number.isInteger(max) || min < 20 || max > 500000 || max - min < 5) {
-          fail('Use whole-dollar amounts from $20 to $500,000, at least $5 apart.')
+        if (!Number.isInteger(min) || !Number.isInteger(max) || min < 1 || max > 500000 || max - min < 5) {
+          fail('Use whole-dollar amounts from $1 to $500,000, at least $5 apart.')
         }
         room.cash = { min, max }
       }

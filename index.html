@@ -61,8 +61,6 @@ input,select{background:#20183d;border:2px solid #171331}
 li{border-color:#a48bc447}
 .bill{background:#75ebbb;border:2px solid #171331;box-shadow:3px 4px #171331;animation:pop .38s both}
 .bill.target{background:#ffc674;color:#352012;animation-delay:.09s}
-#timer{border:2px solid #171331;background:#d9ff5c;color:#171331;border-radius:10px;padding:5px 10px;box-shadow:3px 4px #171331}
-#timer.urgent{background:#ff8ab6}
 .room-code{letter-spacing:.12em;color:var(--lime)}
 .result{border-radius:10px;padding:10px;background:#20183d;margin:8px 0;border:0;animation:pop .4s both;animation-delay:calc(var(--i) * 95ms)}
 .result.win{border-left:5px solid #7debc0}
@@ -96,7 +94,7 @@ let invite = new URL(location.href).searchParams.get('room') || ''
 let session
 try { session = JSON.parse(sessionStorage.getItem('wad-session')) } catch {}
 if (invite && session?.code !== invite) session = null
-let state, signature, busy = false, polling = false, expires = 0, actionVersion = 0
+let state, signature, busy = false, polling = false, actionVersion = 0
 
 const dollars = new Intl.NumberFormat('en-US')
 const money = amount => (amount < 0 ? '−$' : '$') + dollars.format(Math.abs(amount))
@@ -123,9 +121,7 @@ async function api(action, payload = {}) {
 }
 
 function update(next) {
-  if (next.remaining !== undefined) expires = Date.now() + next.remaining
-  const { remaining, ...stable } = next
-  const key = JSON.stringify(stable)
+  const key = JSON.stringify(next)
   const preserve = state?.phase === 'play' && next.phase === 'play' && state.round === next.round
   const selected = preserve ? document.querySelector('#suspect')?.value : ''
   const lockCount = next.players.filter(p => p.locked).length
@@ -139,15 +135,6 @@ function update(next) {
       render(selected)
     }
   }
-  tick()
-}
-
-function tick() {
-  const timer = document.querySelector('#timer')
-  if (!timer) return
-  const seconds = Math.max(0, Math.ceil((expires - Date.now()) / 1000))
-  timer.classList.toggle('urgent', seconds <= 15)
-  timer.textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
 }
 
 function render(selected = '') {
@@ -159,10 +146,9 @@ function render(selected = '') {
         <label>Your name<input name="name" maxlength="20" required autocomplete="nickname" placeholder="Enter your name"></label>
         <label>Room code<input name="code" inputmode="numeric" maxlength="6" placeholder="Enter a friend’s code" value="${escape(invite)}"></label>
         <button class="primary" type="submit" value="join" formnovalidate>Join room</button>
-        <label>Round timer<select name="seconds"><option value="0">Off</option><option value="60">1 minute</option><option value="120" selected>2 minutes</option><option value="180">3 minutes</option></select></label>
         <div class="cash-range">
-          <label>Smallest wad ($)<input name="minCash" type="number" inputmode="numeric" min="20" max="500000" value="20"></label>
-          <label>Largest wad ($)<input name="maxCash" type="number" inputmode="numeric" min="20" max="500000" value="100"></label>
+          <label>Smallest wad ($)<input name="minCash" type="number" inputmode="numeric" min="1" max="500000" value="1"></label>
+          <label>Largest wad ($)<input name="maxCash" type="number" inputmode="numeric" min="1" max="500000" value="100"></label>
         </div>
         <button type="submit" value="create">Create room</button>
         <button type="submit" value="practice">Play with 5 bots</button>
@@ -176,7 +162,7 @@ function render(selected = '') {
       <section class="panel">
         <div class="split"><strong class="mono room-code" style="font-size:35px">${code}</strong><button data-action="copy">Copy invite</button></div>
         <p>Open the invite on each phone or enter the room code.</p>
-        <p class="small">${state.duration ? state.duration / 60000 + ' min per round' : 'Timer off'} · Wads ${money(state.cash.min)}–${money(state.cash.max)}</p>
+        <p class="small">No timer · Wads ${money(state.cash.min)}–${money(state.cash.max)}</p>
         <ul>${players.map((p, i) => `<li class="split"><strong>${escape(p.name)}${p.id === me ? ' (you)' : ''}</strong><span class="small">${i === 0 ? 'Host' : ''}</span></li>`).join('')}</ul>
         <div class="split"><span class="small">${players.length}/6 players</span>${host ? `<button class="primary" data-action="start" ${players.length < 3 ? 'disabled' : ''}>Start game</button>` : '<span class="small">Waiting for host</span>'}</div>
       </section>${players.length < 3 ? '<p>At least 3 players to start.</p>' : ''}`
@@ -185,19 +171,19 @@ function render(selected = '') {
   if (phase === 'play') {
     const locked = guess !== undefined
     screen.innerHTML = `
-      <div class="split"><h2>Round ${round} of ${rounds}</h2>${state.duration ? '<strong id="timer" class="mono" style="font-size:27px"></strong>' : '<span class="small">No timer</span>'}</div>
+      <div class="split"><h2>Round ${round} of ${rounds}</h2><span class="small">No timer</span></div>
       <div class="bills">
         <div class="bill"><span>Your wad</span><strong>${money(state.wad)}</strong></div>
         <div class="bill target"><span>Find this wad</span><strong>${money(state.target)}</strong></div>
       </div>
-      ${state.hint && !locked ? `<aside class="panel hint"><strong>Your private hint</strong><p><strong>${escape(state.hint.name)}</strong> is looking for <strong>${money(state.hint.target)}</strong>. If you can figure out who has that amount, cross them off your list.</p></aside>` : ''}
+      ${state.hint && !locked ? `<aside class="panel hint"><strong>Your private hint</strong><p><strong>${escape(state.hint.name)}</strong> doesn’t hold your target wad.</p></aside>` : ''}
       ${state.practice && !locked ? `<section class="panel"><strong>What the bots say</strong><ul>
         ${state.clues.map(c => `<li><strong>${escape(c.name)}</strong> <span class="small">${escape(c.line)}</span></li>`).join('')}
       </ul></section>` : ''}
       <div class="panel grid">
         <div class="split"><strong>${locked ? (guess === null ? 'You passed' : 'Guess locked') : 'Who’s holding it?'}</strong><span class="small" id="locked-count">${players.filter(p => p.locked).length}/${players.length} locked</span></div>
-        ${locked ? `<span class="small">${guess ? 'You picked ' + escape(players.find(p => p.id === guess).name) + '. ' : ''}Reveal starts when everyone locks in${state.duration ? ' or time runs out' : ''}.</span>` : `
-          <label>Pick a player<select id="suspect"><option value="">Choose a name</option>${players.filter(p => p.id !== me).map(p => `<option value="${p.id}" ${selected === p.id ? 'selected' : ''}>${escape(p.name)}</option>`).join('')}</select></label>
+        ${locked ? `<span class="small">${guess ? 'You picked ' + escape(players.find(p => p.id === guess).name) + '. ' : ''}Reveal starts when everyone guesses or passes.</span>` : `
+          <label>Pick a player<select id="suspect"><option value="">Choose a name</option>${players.filter(p => p.id !== me).map(p => `<option value="${p.id}" ${selected === p.id ? 'selected' : ''}>${escape(p.name)}${p.id === state.hint?.id ? ' (ruled out)' : ''}</option>`).join('')}</select></label>
           <span class="small">A wrong guess costs ${money(stake)}. Passing keeps your stake.</span>
           <button class="primary" data-action="guess">Lock guess</button>
           <button data-action="pass">Pass</button>`}
@@ -257,7 +243,7 @@ screen.addEventListener('submit', event => {
   event.preventDefault()
   const form = new FormData(event.target)
   const action = event.submitter?.value || 'join'
-  perform(action, { code: form.get('code'), name: form.get('name'), seconds: Number(form.get('seconds')), minCash: Number(form.get('minCash')), maxCash: Number(form.get('maxCash')) })
+  perform(action, { code: form.get('code'), name: form.get('name'), minCash: Number(form.get('minCash')), maxCash: Number(form.get('maxCash')) })
 })
 
 screen.addEventListener('click', async event => {
@@ -299,7 +285,6 @@ async function poll() {
 render()
 poll()
 setInterval(poll, 850)
-setInterval(tick, 200)
 </script>
 </body>
 </html>

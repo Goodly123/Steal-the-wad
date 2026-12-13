@@ -11,7 +11,7 @@ A browser party game for 3–6 players on separate phones. [Play online](https:/
 
 ## Rules
 
-Players receive unique cash amounts and one other player's amount as their target. Choose a one-, two-, or three-minute timer, or turn it off. With the timer off, the reveal starts when everyone locks a guess or passes. Hosts can set a wad range between $20 and $500,000. Each player gets a private hint showing what amount another player is hunting. A player can lock a guess, pass, or let the timer expire as a pass.
+Players receive unique cash amounts and one other player's amount as their target. Rounds are untimed and reveal when everyone guesses or passes. Hosts can set a wad range from $1 to $500,000. The deal samples across that range on a logarithmic scale so broad ranges include both small and large amounts. Each player gets a private clue ruling out one suspect.
 
 Each round adds the value of any wads the player keeps or steals to their score. A wrong guess deducts $20. An original wad can only be stolen once, and all steals resolve simultaneously. The highest total after three rounds wins, with ties shared.
 
